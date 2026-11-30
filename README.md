@@ -1,41 +1,80 @@
-# Spark + Delta Lake + MLflow (Bitnami Spark)
+# Spark + Delta Lake + MLflow
 
-This project provides a local sandbox environment that mimics Azure Databricks using:
-- **Bitnami Spark 3.5.1** base image
-- **Delta Lake 3.2.0**
-- **JupyterLab**
-- **MLflow**
+This repository provides a small Docker Compose environment for local experiments with Apache Spark, Delta Lake, JupyterLab, and MLflow. It uses the Bitnami legacy Spark 3.5.1 image pinned as `bitnamilegacy/spark:3.5.1-debian-12-r9` and installs Delta Lake 3.2.0. This source is a pinned legacy image that is no longer updated.
 
-## 🚀 Getting Started
+This environment is not an Azure Databricks clone. It does not provide Databricks runtimes, DBFS, Unity Catalog, workspace collaboration, clusters, jobs, or other Databricks-managed services. It is a local, single-node development sandbox.
+
+## Prerequisites
+
+- Docker Engine or Docker Desktop with Docker Compose v2
+- At least 4 GB of memory available to Docker
+- Ports 4040, 5000, and 8888 available on localhost
+
+## Build and run
+
+From the repository root:
 
 ```bash
-docker compose build --no-cache
+docker compose build
 docker compose up
 ```
 
-### Access
-- JupyterLab → http://localhost:8888  
-- Spark UI → http://localhost:4040  
-- MLflow UI → http://localhost:5000  
+The published services are bound to IPv4 localhost only:
 
-### Test
-Open `work/DeltaTest.ipynb` in JupyterLab and run all cells.
+- JupyterLab: http://localhost:8888
+- MLflow UI: http://localhost:5000
+- Spark UI: http://localhost:4040 while a Spark application is running
 
-## Architecture
+JupyterLab starts without token or password authentication for local development. Keep the ports localhost-only and do not expose this stack directly to an untrusted network.
 
-```text
-                ┌───────────────────────┐
-                │       JupyterLab       │
-                └───────────┬───────────┘
-                            │
-                            ▼
-                ┌───────────────────────┐
-                │   Bitnami Spark 3.5.1  │
-                └───────┬───────────────┘
-                        │
-     ┌──────────────────┼──────────────────┐
-     ▼                  ▼                  ▼
-┌──────────────┐  ┌──────────────┐  ┌────────────────┐
-│  Delta Lake  │  │   Spark UI   │  │     MLflow     │
-└──────────────┘  └──────────────┘  └────────────────┘
+Stop the stack with `Ctrl+C`, then remove its containers if needed:
+
+```bash
+docker compose down
 ```
+
+## Verify the environment
+
+1. Open JupyterLab and run all cells in `work/DeltaTest.ipynb`.
+2. Confirm the notebook prints the Spark version and displays rows 0 through 4 from a Delta table.
+3. Confirm it reports an MLflow artifact URI without an error.
+4. Open the MLflow UI and verify the `local-delta-test` experiment and a completed run.
+5. While a Spark session is active, open the Spark UI and verify the `DeltaTest` application is listed.
+
+Optional command-line checks:
+
+```bash
+docker compose ps
+docker compose logs mlflow
+docker compose exec spark-delta python -c "import pyspark, delta, mlflow; print('Python packages loaded')"
+```
+
+## Configuration
+
+`docker-compose.yml` defines two services built from the same Dockerfile:
+
+- `spark-delta` runs JupyterLab and creates the notebook's local Spark session.
+- `mlflow` runs an MLflow tracking server backed by SQLite.
+
+The Spark container receives `MLFLOW_TRACKING_URI=http://mlflow:5000`, so notebook code uses Compose DNS instead of a loopback client address. MLflow listens on all container interfaces, while Docker publishes its UI only on `127.0.0.1`.
+
+The `work/` directory is bind-mounted into both containers at `/home/jovyan/work`. Code and notebook edits in that directory are therefore shared directly with the host.
+
+## Repository behavior and generated state
+
+Running the notebook creates local state:
+
+- `work/delta-table/`: the Delta Lake table tested by the notebook
+- `work/mlflow/mlflow.db`: MLflow experiment metadata stored in SQLite
+- `work/mlflow/artifacts/`: MLflow run artifacts
+- `work/.ipynb_checkpoints/`: Jupyter checkpoint files
+
+These paths are ignored by Git. They persist across `docker compose down` and are removed only when deleted from the host `work/` directory. This also means the MLflow database and artifact files survive normal container replacement.
+
+To force a full image rebuild:
+
+```bash
+docker compose build --no-cache
+```
+
+Rebuild without recreating containers does not itself replace a running container; follow it with `docker compose up --force-recreate`.
